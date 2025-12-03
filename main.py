@@ -1,15 +1,27 @@
 from fastapi import FastAPI
+from fastapi.security import HTTPBearer
 
 from database.db import Base, engine
-from routers import auth, admin
+from routers import auth, admin, roles, subscription_goals, meals
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Kiddi Backend Auth API")
+# Security scheme for Swagger UI
+security = HTTPBearer()
 
-app.include_router(auth.router)
-app.include_router(admin.router)
+app = FastAPI(
+    title="Kiddi Backend Auth API",
+    description="API with JWT authentication",
+)
+
+app.include_router(auth.auth_router)  # /login
+app.include_router(auth.router)  # /addrole
+app.include_router(admin.dashboard_router)  # /dashboard
+app.include_router(admin.router)  # /admins, /admins/{id}, etc.
+app.include_router(roles.router)  # /roles, /roles/{id}, etc.
+app.include_router(subscription_goals.router)  # /subscription-goals, /subscription-goals/{id}, etc.
+app.include_router(meals.router)  # /meals, /meals/{id}, /meals/sort, etc.
 
 
 @app.get("/")
