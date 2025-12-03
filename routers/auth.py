@@ -1,14 +1,26 @@
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, Security
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 import jwt
 
 from database.db import SessionLocal
 from models.user import User
-from schemas.user import UserCreate, UserLogin, TokenData, UserOut
+from schemas.user import (
+    UserCreate, 
+    UserLogin, 
+    TokenData, 
+    UserOut,
+    LoginResponse,
+    LoginData,
+    AddRoleResponse,
+    AddRoleData,
+)
 from auth_utils import SECRET_KEY, ALGORITHM, create_access_token
 
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(tags=["admin"])
+auth_router = APIRouter(tags=["auth"])
+security = HTTPBearer()
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -23,36 +35,43 @@ def get_db():
 
 # ---------------- CURRENT USER (from JWT) ----------------
 def get_current_user(
-    authorization: str = Header(...), db: Session = Depends(get_db)
+    credentials: HTTPAuthorizationCredentials = Security(security),
+    db: Session = Depends(get_db)
 ) -> UserOut:
     """
     Extract the current user from Authorization: Bearer <token>.
+    Validates token and fetches user from database.
     """
-    if not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid authorization header")
-
-    token = authorization.split(" ", 1)[1]
+    token = credentials.credentials
 
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        token_data = TokenData(
-            user_id=payload["user_id"],
-            role=payload["role"],
-        )
+        user_id = payload.get("user_id")
+        role = payload.get("role")
+        
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Token missing user_id")
+            
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.PyJWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
+    except jwt.InvalidTokenError as e:
+        raise HTTPException(status_code=401, detail=f"Invalid token: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Token validation failed: {str(e)}")
 
-    user = db.query(User).filter(User.user_id == token_data.user_id).first()
+    # Fetch user from database using user_id from token
+    user = db.query(User).filter(User.user_id == user_id).first()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(
+            status_code=404, 
+            detail=f"User with user_id {user_id} not found in database. Please login again."
+        )
 
     return UserOut.from_orm(user)
 
 
 # ---------------- ADD ROLE (admin-only create user) ----------------
-@router.post("/addrole")
+@router.post("/addrole", dependencies=[Depends(security)])
 def add_role(
     data: UserCreate,
     db: Session = Depends(get_db),
@@ -73,6 +92,7 @@ def add_role(
         username=data.username,
         hashed_password=hashed_password,
         role=data.role,
+        created_by=current_admin.username,
     )
 
     db.add(new_user)
@@ -82,18 +102,20 @@ def add_role(
     token = create_access_token(
         {"user_id": new_user.user_id, "role": new_user.role}    )
 
-    return {
-        "message": "User created successfully",
-        "access_token": token,
-        "userId": new_user.user_id,
-        "role": new_user.role,
-        "created_by": current_admin.username,
-    }
+    return AddRoleResponse(
+        message="User created successfully",
+        data=AddRoleData(
+            access_token=token,
+            userId=new_user.user_id,
+            role=new_user.role,
+            created_by=current_admin.username,
+        )
+    )
 
 
 
 # ---------------- LOGIN ----------------
-@router.post("/login")
+@auth_router.post("/login")
 def login(data: UserLogin, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.username == data.username).first()
     if not user:
@@ -111,11 +133,11 @@ def login(data: UserLogin, db: Session = Depends(get_db)):
     else:
         message = "Login successful and token created"
 
-    return {
-        "message": message,
-        "access_token": token,
-        "userId": user.user_id,
-        "role": user.role,
-    }
-
-
+    return LoginResponse(
+        message=message,
+        data=LoginData(
+            access_token=token,
+            userId=user.user_id,
+            role=user.role,
+        )
+    )

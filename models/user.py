@@ -1,6 +1,8 @@
-from sqlalchemy import Column, Integer, String
+from datetime import datetime
 
-from database.db import Base
+from sqlalchemy import Boolean, Column, DateTime, Integer, String
+
+from database.db import Base  
 
 
 class User(Base):
@@ -12,5 +14,12 @@ class User(Base):
     username = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     role = Column(String, nullable=False)
+
+    # Audit / status fields
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    active_status = Column(Boolean, default=True, nullable=False)
+    deleted_by = Column(String, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
 
 
