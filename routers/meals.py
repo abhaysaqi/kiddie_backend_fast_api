@@ -42,14 +42,12 @@ def require_super_admin(current_user: UserOut = Depends(get_current_user)) -> Us
 def validate_nutritionist_email(email: Optional[str]):
     """
     Custom validation so we can return our own message + empty data body.
-    - If email is None or empty string -> error
-    - If format is invalid -> error
+    - If email is None or empty string -> OK (field is optional)
+    - If value is provided but format is invalid -> error
     """
     if email is None or email.strip() == "":
-        return JSONResponse(
-            status_code=400,
-            content={"message": "Nutritionist email is required", "data": {}},
-        )
+        # Optional field; no validation error when omitted/blank.
+        return None
 
     # Simple email regex; enough for basic validation
     pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
@@ -153,7 +151,37 @@ def create_meal(
     current_user: UserOut = Depends(require_super_admin),
     db: Session = Depends(get_db),
 ):
-    # Validate nutritionist email with custom error response
+    # Custom validation for required business fields so we can control the error shape
+    missing_fields: list[str] = []
+
+    if not payload.title_en or not payload.title_en.strip():
+        missing_fields.append("title_en")
+    if not payload.title_ar or not payload.title_ar.strip():
+        missing_fields.append("title_ar")
+    if not payload.categories:
+        missing_fields.append("categories")
+    if payload.calories is None:
+        missing_fields.append("calories")
+    if payload.carbs is None:
+        missing_fields.append("carbs")
+    if payload.protein is None:
+        missing_fields.append("protein")
+    if payload.fats is None:
+        missing_fields.append("fats")
+    if not payload.photo_url or not str(payload.photo_url).strip():
+        missing_fields.append("photo_url")
+
+    if missing_fields:
+        field_list = ", ".join(missing_fields)
+        return JSONResponse(
+            status_code=400,
+            content={
+                "message": f"The following fields must be filled: {field_list}",
+                "data": {},
+            },
+        )
+
+    # Validate nutritionist email with custom error response (optional but must be valid)
     error_response = validate_nutritionist_email(payload.nutritionist_email)
     if error_response:
         return error_response

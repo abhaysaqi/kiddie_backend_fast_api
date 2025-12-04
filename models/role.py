@@ -16,5 +16,3 @@ class Role(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     active_status = Column(Boolean, default=True, nullable=False)
     deleted_at = Column(DateTime, nullable=True)
-
-
